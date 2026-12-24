@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffb703">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="便利贴">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png">
+<link rel="manifest" href="manifest.json">
+<title>跨手机便利贴</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:#fff8e6;color:#332b1a;min-height:100vh}
+  header{position:sticky;top:0;z-index:5;background:rgba(255,248,230,.92);backdrop-filter:blur(10px);padding:calc(14px + env(safe-area-inset-top)) 16px 10px;border-bottom:1px solid #f3e2b3}
+  h1{margin:0;font-size:26px} .sub{margin:4px 0 0;color:#8a7a55;font-size:13px}
+  main{max-width:720px;margin:0 auto;padding:14px 14px calc(96px + env(safe-area-inset-bottom))}
+  .search{width:100%;border:1px solid #ecd9a8;border-radius:14px;padding:12px 14px;font-size:16px;background:#fff;outline:none}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
+  @media(max-width:380px){.grid{grid-template-columns:1fr}}
+  .note{border-radius:6px 6px 18px 6px;padding:14px;min-height:150px;box-shadow:0 8px 20px rgba(120,90,0,.14);display:flex;flex-direction:column;gap:10px;position:relative}
+  .note:before{content:"";position:absolute;top:0;left:50%;transform:translate(-50%,-6px);width:56px;height:14px;background:rgba(255,255,255,.55);border-radius:3px}
+  .text{white-space:pre-wrap;word-break:break-word;font-size:17px;line-height:1.55;flex:1}
+  .meta{font-size:12px;color:rgba(60,50,20,.55)}
+  .actions{display:flex;gap:6px;flex-wrap:wrap}
+  .actions button{border:0;border-radius:999px;padding:7px 11px;font-size:13px;background:rgba(255,255,255,.75);color:#5a4a22;cursor:pointer}
+  .actions button:active{transform:scale(.96)}
+  .empty{text-align:center;color:#9a8a63;padding:56px 20px;line-height:1.8}
+  .fab{position:fixed;right:18px;bottom:calc(20px + env(safe-area-inset-bottom));z-index:6;border:0;border-radius:999px;background:#ffb703;color:#3a2c00;font-size:17px;font-weight:700;padding:16px 22px;box-shadow:0 12px 28px rgba(180,130,0,.35);cursor:pointer}
+  .fab:active{transform:scale(.97)}
+  dialog{border:0;border-radius:22px;padding:0;width:min(92vw,520px);box-shadow:0 24px 60px rgba(0,0,0,.3)}
+  dialog::backdrop{background:rgba(40,30,0,.45)}
+  .sheet{padding:20px}
+  .sheet h2{margin:0 0 12px;font-size:20px}
+  textarea{width:100%;min-height:170px;border:1px solid #e6d5a3;border-radius:14px;padding:13px;font-size:17px;line-height:1.55;font-family:inherit;resize:vertical;outline:none}
+  .colors{display:flex;gap:10px;margin:14px 0}
+  .colors button{width:38px;height:38px;border-radius:50%;border:3px solid transparent;cursor:pointer}
+  .colors button.sel{border-color:#8a6d1f}
+  .row{display:flex;gap:10px;justify-content:flex-end}
+  .row button{border:0;border-radius:999px;padding:12px 20px;font-size:16px;cursor:pointer}
+  .save{background:#ffb703;font-weight:700;color:#3a2c00}.cancel{background:#f1ead8;color:#66572f}
+  .hint{margin-top:18px;background:#fff;border:1px dashed #e0c97e;border-radius:14px;padding:12px 14px;font-size:13px;line-height:1.7;color:#7a6a42}
+</style>
+</head>
+<body>
+<header>
+  <h1>📌 跨手机便利贴</h1>
+  <p class="sub">随手记 · 置顶重要的 · 数据保存在这台手机</p>
+</header>
+<main>
+  <input class="search" id="search" type="search" placeholder="搜索便利贴…">
+  <div class="grid" id="grid"></div>
+  <div class="empty" id="empty" hidden>还没有便利贴<br>点右下角「＋ 新建」贴第一张吧</div>
+  <div class="hint">装到 iPhone 主屏幕：用 Safari 打开本页 → 点分享按钮 →「添加到主屏幕」→「添加」。之后点图标就像 App 一样打开。<br>注意：便利贴保存在当前手机浏览器里，换手机不会自动同步。</div>
+</main>
+<button class="fab" id="newBtn">＋ 新建</button>
+
+<dialog id="editor">
+  <form method="dialog" class="sheet" id="form">
+    <h2 id="editorTitle">新建便利贴</h2>
+    <textarea id="content" placeholder="写点什么…"></textarea>
+    <div class="colors" id="colors"></div>
+    <div class="row">
+      <button type="button" class="cancel" id="cancelBtn">取消</button>
+      <button type="submit" class="save">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+const KEY = "cross-phone-sticky-notes-v1";
+const COLORS = ["#ffe66d","#ffd6a5","#caffbf","#9bf6ff","#ffc6ff","#fdffb6"];
+let notes = [];
+try { notes = JSON.parse(localStorage.getItem(KEY) || "[]"); } catch(e) { notes = []; }
+if (!Array.isArray(notes)) notes = [];
+let editingId = null, selectedColor = COLORS[0];
+
+const grid = document.getElementById("grid");
+const empty = document.getElementById("empty");
+const search = document.getElementById("search");
+const editor = document.getElementById("editor");
+const contentEl = document.getElementById("content");
+const colorsEl = document.getElementById("colors");
+
+COLORS.forEach(c => {
+  const b = document.createElement("button");
+  b.type = "button"; b.style.background = c; b.dataset.color = c;
+  b.setAttribute("aria-label", "选择颜色");
+  b.onclick = () => { selectedColor = c; paintColors(); };
+  colorsEl.appendChild(b);
+});
+function paintColors(){
+  [...colorsEl.children].forEach(b => b.classList.toggle("sel", b.dataset.color === selectedColor));
+}
+function save(){ localStorage.setItem(KEY, JSON.stringify(notes)); }
+function fmt(ts){
+  const d = new Date(ts);
+  return d.toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
+}
+function render(){
+  const q = search.value.trim().toLowerCase();
+  const list = notes
+    .filter(n => !q || n.text.toLowerCase().includes(q))
+    .sort((a,b) => (b.pinned - a.pinned) || (b.updatedAt - a.updatedAt));
+  grid.innerHTML = "";
+  empty.hidden = list.length > 0;
+  list.forEach(n => {
+    const card = document.createElement("article");
+    card.className = "note"; card.style.background = n.color || COLORS[0];
+    const text = document.createElement("div"); text.className = "text"; text.textContent = n.text;
+    const meta = document.createElement("div"); meta.className = "meta";
+    meta.textContent = (n.pinned ? "📌 已置顶 · " : "") + fmt(n.updatedAt);
+    const actions = document.createElement("div"); actions.className = "actions";
+    const mk = (label, fn) => { const b=document.createElement("button"); b.textContent=label; b.onclick=fn; return b; };
+    actions.append(
+      mk(n.pinned ? "取消置顶" : "置顶", () => { n.pinned = !n.pinned; save(); render(); }),
+      mk("编辑", () => openEditor(n)),
+      mk("删除", () => { if (confirm("删除这张便利贴？")) { notes = notes.filter(x => x.id !== n.id); save(); render(); } })
+    );
+    card.append(text, meta, actions);
+    grid.appendChild(card);
+  });
+}
+function openEditor(note){
+  editingId = note ? note.id : null;
+  document.getElementById("editorTitle").textContent = note ? "编辑便利贴" : "新建便利贴";
+  contentEl.value = note ? note.text : "";
+  selectedColor = note ? (note.color || COLORS[0]) : COLORS[Math.floor(Math.random()*COLORS.length)];
+  paintColors();
+  editor.showModal();
+  setTimeout(() => contentEl.focus(), 50);
+}
+document.getElementById("newBtn").onclick = () => openEditor(null);
+document.getElementById("cancelBtn").onclick = () => editor.close();
+search.addEventListener("input", render);
+document.getElementById("form").addEventListener("submit", e => {
+  e.preventDefault();
+  const text = contentEl.value.trim();
+  if (!text) { contentEl.focus(); return; }
+  const now = Date.now();
+  if (editingId) {
+    const n = notes.find(x => x.id === editingId);
+    if (n) { n.text = text; n.color = selectedColor; n.updatedAt = now; }
+  } else {
+    notes.unshift({id: now + "-" + Math.random().toString(36).slice(2,8), text, color: selectedColor, pinned:false, createdAt:now, updatedAt:now});
+  }
+  save(); render(); editor.close();
+});
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(()=>{}));
+}
+render();
+</script>
+</body>
+</html>
